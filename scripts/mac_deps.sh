@@ -43,9 +43,25 @@ echo "Homebrew found: $(command -v brew)"
 
 echo "Installing dependencies..."
 
+# Every install goes through try(), so a failed `brew install` is remembered
+# and the script exits non-zero at the end. Previously a failure scrolled past
+# and the last line still read "All dependencies are installed!", exit 0 --
+# which made run.sh's "stop if dependencies failed" check unreachable.
+# (A counter and a string rather than an array: bash 3.2 with set -u treats
+# an empty array as unbound.)
+N_FAILED=0
+FAILED=""
+try() {
+    if ! "$@"; then
+        N_FAILED=$((N_FAILED+1))
+        FAILED="$FAILED
+  - $*"
+    fi
+}
+
 # ── lazygit ──────────────────────────────────────────────────────────────────
 if ! command -v lazygit &> /dev/null; then
-    brew install lazygit
+    try brew install lazygit
     echo "lazygit installed."
 else
     echo "lazygit already installed."
@@ -53,7 +69,7 @@ fi
 
 # ── Neovim (ensure 0.12+) ─────────────────────────────────────────────────────
 if ! command -v nvim &> /dev/null; then
-    brew install neovim
+    try brew install neovim
     echo "Neovim installed."
 else
     echo "Neovim found — upgrading to ensure 0.12+..."
@@ -62,7 +78,7 @@ fi
 
 # ── tmux ─────────────────────────────────────────────────────────────────────
 if ! command -v tmux &> /dev/null; then
-    brew install tmux
+    try brew install tmux
     echo "tmux installed."
 else
     echo "tmux already installed."
@@ -70,7 +86,7 @@ fi
 
 # ── git ──────────────────────────────────────────────────────────────────────
 if ! command -v git &> /dev/null; then
-    brew install git
+    try brew install git
     echo "git installed."
 else
     echo "git already installed."
@@ -78,7 +94,7 @@ fi
 
 # ── ripgrep ──────────────────────────────────────────────────────────────────
 if ! command -v rg &> /dev/null; then
-    brew install ripgrep
+    try brew install ripgrep
     echo "ripgrep installed."
 else
     echo "ripgrep already installed."
@@ -86,7 +102,7 @@ fi
 
 # ── fzf ──────────────────────────────────────────────────────────────────────
 if ! command -v fzf &> /dev/null; then
-    brew install fzf
+    try brew install fzf
     echo "fzf installed."
 else
     echo "fzf already installed."
@@ -95,7 +111,7 @@ fi
 # ── tree-sitter CLI (required by nvim-treesitter main branch to compile parsers)
 # NOTE: the `tree-sitter` formula is library-only; the CLI is `tree-sitter-cli`.
 if ! command -v tree-sitter &> /dev/null; then
-    brew install tree-sitter-cli
+    try brew install tree-sitter-cli
     echo "tree-sitter CLI installed."
 else
     echo "tree-sitter CLI already installed."
@@ -104,7 +120,7 @@ fi
 # ── Hack Nerd Font ────────────────────────────────────────────────────────────
 # Used by Ghostty and Neovim (web-devicons, lualine icons, etc.)
 if ! brew list --cask font-hack-nerd-font &> /dev/null; then
-    brew install --cask font-hack-nerd-font
+    try brew install --cask font-hack-nerd-font
     echo "font-hack-nerd-font installed."
 else
     echo "font-hack-nerd-font already installed."
@@ -112,7 +128,7 @@ fi
 
 # ── Ghostty terminal emulator ─────────────────────────────────────────────────
 if ! brew list --cask ghostty &> /dev/null; then
-    brew install --cask ghostty
+    try brew install --cask ghostty
     echo "Ghostty installed."
 else
     echo "Ghostty already installed."
@@ -124,7 +140,7 @@ fi
 # it with `ollama pull <model>` if it is missing. --no-llm never uninstalls.
 if [ "$LLM" -eq 1 ]; then
     if ! command -v ollama &> /dev/null; then
-        brew install ollama
+        try brew install ollama
         echo "Ollama installed. Start it with: brew services start ollama"
     else
         echo "Ollama already installed."
@@ -136,18 +152,21 @@ fi
 # ── TPM (tmux plugin manager) ─────────────────────────────────────────────────
 # Needed by tmux-resurrect / tmux-continuum, which capture session state.
 if [ ! -d "$HOME/.tmux/plugins/tpm" ]; then
-    git clone --depth 1 https://github.com/tmux-plugins/tpm "$HOME/.tmux/plugins/tpm" \
+    try git clone --depth 1 https://github.com/tmux-plugins/tpm "$HOME/.tmux/plugins/tpm" \
         && echo "TPM installed."
 else
     echo "TPM already installed."
 fi
 
-# Install/update the plugins tmux.conf declares, without needing prefix+I.
-if [ -x "$HOME/.tmux/plugins/tpm/bin/install_plugins" ]; then
-    "$HOME/.tmux/plugins/tpm/bin/install_plugins" > /dev/null 2>&1 \
-        && echo "tmux plugins installed." \
-        || echo "tmux plugin install skipped (run prefix+I inside tmux)."
-fi
+# The plugins themselves (resurrect, continuum) are installed by run.sh AFTER
+# setup-dots.sh: TPM reads the plugin list out of ~/.tmux.conf, which on a
+# fresh machine does not exist yet at this point. Running it here failed with
+# "FATAL: Tmux Plugin Manager not configured in tmux.conf" -- silenced by
+# >/dev/null -- so the 15-minute auto-snapshot never ran on a new laptop.
 
 echo ""
+if [ "$N_FAILED" -gt 0 ]; then
+    echo "$N_FAILED install(s) FAILED:$FAILED" >&2
+    exit 1
+fi
 echo "All dependencies are installed!"

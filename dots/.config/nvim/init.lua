@@ -55,6 +55,18 @@ if not vim.uv.fs_stat(lazypath) then
     'https://github.com/folke/lazy.nvim.git', lazypath,
   }
   if vim.v.shell_error ~= 0 then error('Error cloning lazy.nvim:\n' .. out) end
+
+  -- lazy-lock.json pins every plugin, but lazy.nvim applies it to the others,
+  -- not to the copy of itself cloned above -- which is whatever `stable` is
+  -- today. Check out the pinned commit so a new machine matches this one. The
+  -- blob:none clone has full history, so the commit is already present.
+  local ok, lock = pcall(function()
+    return vim.json.decode(table.concat(vim.fn.readfile(vim.fn.stdpath 'config' .. '/lazy-lock.json'), '\n'))
+  end)
+  local pinned = ok and lock and lock['lazy.nvim'] and lock['lazy.nvim'].commit
+  if pinned then
+    vim.fn.system { 'git', '-C', lazypath, 'checkout', '--quiet', pinned }
+  end
 end
 vim.opt.rtp:prepend(lazypath)
 

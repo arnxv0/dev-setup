@@ -39,6 +39,23 @@ if [[ "$OS" == "Darwin" ]]; then
         exit "$rc"
     fi
 
+    # tmux plugins (resurrect, continuum) -- only now, because TPM reads its
+    # plugin list from ~/.tmux.conf, which setup-dots.sh has just written. On
+    # a fresh machine, doing this earlier installed nothing, and the 15-minute
+    # auto-snapshot never ran until someone pressed prefix+I.
+    tpm_install="$HOME/.tmux/plugins/tpm/bin/install_plugins"
+    if [ -x "$tpm_install" ] && [ -f "$HOME/.tmux.conf" ]; then
+        if "$tpm_install" > /dev/null 2>&1; then
+            echo "tmux plugins installed."
+        else
+            echo "tmux plugin install FAILED -- open tmux and press prefix+I." >&2
+        fi
+    fi
+
+    # setup-dots exit 3 = it left differing files alone; say so last, where
+    # it will be seen.
+    [ "$rc" -eq 3 ] && echo "Some dotfiles differ and were left alone -- see the list above."
+
 elif [[ "$OS" == "Linux" ]]; then
     echo "Detected Linux. Setup not configured!"
 else

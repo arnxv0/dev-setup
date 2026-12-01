@@ -6,6 +6,18 @@ chmod +x run.sh
 ./run.sh
 ```
 
+### On a new laptop
+
+1. Install [Homebrew](https://brew.sh). If you follow its "next steps" and add
+   the `brew shellenv` line to `~/.zprofile`, that's fine: setup recognises a
+   `~/.zprofile` holding only that line and replaces it (with a backup) with
+   the repo's, which runs `brew shellenv` itself.
+2. `./run.sh` — installs the tools, then the dotfiles, then the tmux plugins
+   (in that order: TPM reads its plugin list from `~/.tmux.conf`). It stops
+   before touching dotfiles if any install fails.
+3. Open a new terminal, then `nvim` once: plugins install at the exact commits
+   in `lazy-lock.json`.
+
 The neovim config isn't the best looking, I will refactor it later. (Also, thanks TJ!)
 
 Inspired from [here](https://frontendmasters.github.io/dev-prod-2) and [here](https://github.com/theprimeagen/dev)
@@ -125,6 +137,21 @@ as installed, which is what distinguishes:
 - **REPO-NEWER** — you still have exactly what was installed; the repo moved on
 - **LOCAL-EDIT** — matches neither; changed by hand, never touched without `--force`
 - **UNTRACKED** — differs and was never recorded, so it can't be attributed
+- **HOMEBREW-STUB** — `~/.zprofile` holds only Homebrew's `shellenv` line;
+  replaced automatically, since the repo's `.zprofile` does the same thing
 
 Backups go to `~/.local/share/dev-setup/backup-<timestamp>/`. `~/.zshrc` is
 never replaced — setup only appends one guarded `source` line if absent.
+
+## Plugin versions
+
+`dots/.config/nvim/lazy-lock.json` is tracked, so a new machine installs every
+plugin at the same commit as this one rather than whatever is newest that day.
+Setup never overwrites a machine's own lockfile, so plugin updates you make
+locally don't register as drift. To make them the version every machine gets:
+
+```bash
+cp ~/.config/nvim/lazy-lock.json dots/.config/nvim/lazy-lock.json
+```
+
+To bring a machine back to the pinned versions, run `:Lazy restore` in nvim.

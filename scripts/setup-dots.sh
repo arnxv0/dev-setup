@@ -162,6 +162,27 @@ install_item() {
 
 n_new=0; n_ok=0; n_updated=0; n_drift=0; n_blocked=0; n_untracked=0; n_skipped=0
 
+# On a fresh Mac the Homebrew installer tells you to create ~/.zprofile holding
+# just its `brew shellenv` line -- before this repo has ever run. That file is
+# then UNTRACKED and would block our .zprofile, leaving the laptop with brew on
+# PATH but none of our scripts. Our .zprofile runs `brew shellenv` itself, so a
+# file containing nothing else (blank lines and comments aside) carries nothing
+# we would lose and is safe to replace. Anything more and it is left alone.
+is_homebrew_only_zprofile() {
+    local f="$1" line seen=0
+    [ -f "$f" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        case "$line" in
+            ''|'#'*) continue ;;
+            'eval "$(/opt/homebrew/bin/brew shellenv)"'|'eval "$(/usr/local/bin/brew shellenv)"') seen=1 ;;
+            'eval $(/opt/homebrew/bin/brew shellenv)'|'eval $(/usr/local/bin/brew shellenv)') seen=1 ;;
+            *) return 1 ;;
+        esac
+    done < "$f"
+    [ "$seen" -eq 1 ]
+}
+
 process() {
     local src="$1" dest="$2" label="$3"
     local hs hd hm
@@ -206,7 +227,13 @@ process() {
         why='LOCAL-EDIT'
     fi
 
-    if [ "$FORCE" -eq 1 ] && [ "$CHECK" -eq 0 ]; then
+    local homebrew_stub=0
+    if [ "$why" = 'UNTRACKED' ] && [ "$label" = '~/.zprofile' ] && is_homebrew_only_zprofile "$dest"; then
+        homebrew_stub=1
+        why='HOMEBREW-STUB'
+    fi
+
+    if { [ "$FORCE" -eq 1 ] || [ "$homebrew_stub" -eq 1 ]; } && [ "$CHECK" -eq 0 ]; then
         local b
         b=$(backup_of "$dest")
         install_item "$src" "$dest"
@@ -218,6 +245,9 @@ process() {
     case "$why" in
         REPO-NEWER)
             printf '  %-10s %s  -- matches our last install; repo moved on, safe to update\n' "$why" "$label"
+            n_drift=$((n_drift+1)) ;;
+        HOMEBREW-STUB)
+            printf '  %-10s %s  -- only Homebrew'"'"'s shellenv line; ours runs it too, safe to replace\n' "$why" "$label"
             n_drift=$((n_drift+1)) ;;
         UNTRACKED)
             printf '  %-10s %s  -- differs, never tracked; compare before applying\n' "$why" "$label"

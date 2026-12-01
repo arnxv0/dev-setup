@@ -1,3 +1,16 @@
+# Homebrew. Apple Silicon installs to /opt/homebrew, Intel to /usr/local, and
+# neither is on a fresh Mac's default PATH for the former -- without this, a new
+# laptop's shells cannot find nvim, tmux or fzf even though run.sh installed
+# them. This replaces the line the Homebrew installer asks you to add to
+# ~/.zprofile (setup-dots.sh recognises that file and swaps it for this one).
+for _brew in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    if [[ -x "$_brew" ]]; then
+        eval "$("$_brew" shellenv)"
+        break
+    fi
+done
+unset _brew
+
 VIM="nvim"
 alias vim="nvim"
 
