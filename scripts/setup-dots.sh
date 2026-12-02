@@ -124,40 +124,74 @@ backup_of() {
     echo "$BACKUP_ROOT/$rel"
 }
 
+# Is $1 one of $EXCLUDES (generated/runtime files that are not config)?
+is_excluded() {
+    local base e
+    base=$(basename "$1")
+    for e in "${EXCLUDES[@]}"; do
+        [ "$base" = "$e" ] && return 0
+    done
+    return 1
+}
+
+# Make $dest match $src, writing ONLY the files whose contents differ.
+#
+# The old version replaced a directory wholesale (rm -rf, then cp -R). That
+# re-stamped every file's mtime, so updating two files in ~/.config/nvim made
+# a running nvim announce "Config Change Detected" for all of them and reload
+# -- and it needed a stash dance to keep lazy-lock.json alive across the rm.
+#
+# Per file now:
+#   in src, identical in dest   untouched (mtime and all)
+#   in src, missing/different   copied
+#   only in dest                removed, unless it is in $EXCLUDES (lazy-lock,
+#                               helptags, ...): those belong to the machine
+# A src file in $EXCLUDES is copied only when dest has none, so a new machine
+# gets the repo's lazy-lock.json but an existing one keeps its own.
 install_item() {
     local src="$1" dest="$2"
     mkdir -p "$(dirname "$dest")"
 
-    # Replacing a directory must not discard generated files that live inside
-    # it but are not part of the config -- lazy-lock.json (plugin version
-    # pins), helptags, and the rest of $EXCLUDES. A plain `rm -rf` wiped
-    # lazy-lock.json on every single nvim sync.
-    if [ -d "$src" ] && [ -d "$dest" ]; then
-        local stash rel e f
-        stash=$(mktemp -d)
-        for e in "${EXCLUDES[@]}"; do
-            while IFS= read -r f; do
-                [ -n "$f" ] || continue
-                rel="${f#$dest/}"
-                mkdir -p "$stash/$(dirname "$rel")"
-                cp "$f" "$stash/$rel" 2>/dev/null
-            done < <(find "$dest" -name "$e" -type f 2>/dev/null)
-        done
-
-        rm -rf "$dest"
-        cp -R "$src" "$dest"
-
-        while IFS= read -r rel; do
-            [ -n "$rel" ] || continue
-            rel="${rel#./}"
-            mkdir -p "$dest/$(dirname "$rel")"
-            cp "$stash/$rel" "$dest/$rel" 2>/dev/null
-        done < <(cd "$stash" 2>/dev/null && find . -type f 2>/dev/null)
-        rm -rf "$stash"
-    else
-        [ -e "$dest" ] && rm -rf "$dest"
-        cp -R "$src" "$dest"
+    if [ ! -d "$src" ]; then
+        if [ -d "$dest" ]; then
+            rm -rf "$dest"
+        elif [ -f "$dest" ] && cmp -s "$src" "$dest"; then
+            return 0
+        fi
+        cp "$src" "$dest"
+        return
     fi
+
+    if [ -e "$dest" ] && [ ! -d "$dest" ]; then
+        rm -f "$dest"
+    fi
+    mkdir -p "$dest"
+
+    local rel
+    while IFS= read -r rel; do
+        [ -n "$rel" ] || continue
+        rel="${rel#./}"
+        if [ -e "$dest/$rel" ] && is_excluded "$rel"; then
+            continue
+        fi
+        if [ -f "$dest/$rel" ] && cmp -s "$src/$rel" "$dest/$rel"; then
+            continue
+        fi
+        [ -d "$dest/$rel" ] && rm -rf "$dest/$rel"
+        mkdir -p "$(dirname "$dest/$rel")"
+        cp "$src/$rel" "$dest/$rel"
+    done < <(cd "$src" && find . -type f)
+
+    while IFS= read -r rel; do
+        [ -n "$rel" ] || continue
+        rel="${rel#./}"
+        [ -e "$src/$rel" ] && continue
+        is_excluded "$rel" && continue
+        rm -f "$dest/$rel"
+    done < <(cd "$dest" && find . -type f)
+
+    # directories emptied by the removals above (never $dest itself)
+    find "$dest" -mindepth 1 -type d -empty -delete 2>/dev/null
 }
 
 n_new=0; n_ok=0; n_updated=0; n_drift=0; n_blocked=0; n_untracked=0; n_skipped=0
