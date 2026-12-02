@@ -172,7 +172,13 @@ bindkey '^x^r' _fzf_history_all_widget
 bindkey -s '^f' "tmux-sessionizer\n"
 
 # ── API keys ─────────────────────────────────────────────────────────────────
-# OPENAI_API_KEY / ANTHROPIC_API_KEY for nvim's AI completion (minuet) and
-# anything else that wants them. They live outside the repo in a 600 file that
-# setup-dots.sh creates once as a template and never touches again.
-[[ -r "$HOME/.config/dev-setup/secrets.zsh" ]] && source "$HOME/.config/dev-setup/secrets.zsh"
+# OPENAI_API_KEY / ANTHROPIC_API_KEY for nvim's AI completion (minuet). They
+# live outside the repo in a 600 file that setup-dots.sh creates once as a
+# template and never touches again.
+#
+# Loaded only while LLM features are on (the marker `./run.sh --llm` writes).
+# `--no-llm` keeps the file so turning it back on needs no re-entry, but
+# exporting keys into every shell -- and every process it starts -- for a
+# feature that is off is exposure for nothing.
+[[ -e "$HOME/.config/dev-setup/llm" && -r "$HOME/.config/dev-setup/secrets.zsh" ]] \
+    && source "$HOME/.config/dev-setup/secrets.zsh"

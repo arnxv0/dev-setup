@@ -44,14 +44,15 @@ usage() {
     cat <<USAGE
 usage: setup-dots.sh [--check] [--force] [--only P] [--llm | --no-llm]
 
-  (no flags)  install anything missing; report anything that differs
+  (no flags)  install anything missing, update anything unchanged since our
+              last install; report anything edited by hand
   --check     report only; change nothing
-  --force     also overwrite items that differ (one timestamped backup is kept)
+  --force     also overwrite hand-edited items (one timestamped backup is kept)
   --only P    restrict to items whose name contains P (repeatable-safe substring)
   --llm       enable LLM features on this machine (remembered for later runs)
   --no-llm    disable them again (your API key file is kept)
 
-Items that differ are never overwritten without --force. Combine --force with
+Hand-edited items are never overwritten without --force. Combine --force with
 --only to apply one item at a time, e.g.
   ./scripts/setup-dots.sh --force --only .tmux.conf
 USAGE
@@ -267,7 +268,13 @@ process() {
         why='HOMEBREW-STUB'
     fi
 
-    if { [ "$FORCE" -eq 1 ] || [ "$homebrew_stub" -eq 1 ]; } && [ "$CHECK" -eq 0 ]; then
+    # REPO-NEWER is applied without --force: the file on disk still hashes
+    # to exactly what we last installed, so nobody has edited it and there
+    # is nothing of theirs to lose. Requiring --force for it meant a plain
+    # ./run.sh never delivered repo updates at all. LOCAL-EDIT and UNTRACKED
+    # still need --force: those may hold hand edits.
+    if { [ "$FORCE" -eq 1 ] || [ "$homebrew_stub" -eq 1 ] || [ "$why" = 'REPO-NEWER' ]; } \
+       && [ "$CHECK" -eq 0 ]; then
         local b
         b=$(backup_of "$dest")
         install_item "$src" "$dest"
@@ -278,7 +285,7 @@ process() {
 
     case "$why" in
         REPO-NEWER)
-            printf '  %-10s %s  -- matches our last install; repo moved on, safe to update\n' "$why" "$label"
+            printf '  %-10s %s  -- unchanged since our last install; a plain run updates it\n' "$why" "$label"
             n_drift=$((n_drift+1)) ;;
         HOMEBREW-STUB)
             printf '  %-10s %s  -- only Homebrew'"'"'s shellenv line; ours runs it too, safe to replace\n' "$why" "$label"

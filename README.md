@@ -122,20 +122,22 @@ effect.
 ## Re-running setup
 
 `./run.sh` is idempotent. For each tracked item it installs what's missing,
-reports what already matches, and **refuses to overwrite anything that
-differs**:
+updates what you haven't touched since the last install, reports what already
+matches, and **never overwrites a hand edit without `--force`**. Every
+overwrite keeps a backup.
 
 ```bash
 ./scripts/setup-dots.sh --check              # report only
-./scripts/setup-dots.sh                      # install missing only
-./scripts/setup-dots.sh --force --only X     # apply one item, with a backup
+./scripts/setup-dots.sh                      # install missing + apply repo updates
+./scripts/setup-dots.sh --force --only X     # also overwrite a hand-edited item
 ```
 
 A manifest at `~/.local/share/dev-setup/manifest` records the hash of each item
 as installed, which is what distinguishes:
 
 - **OK** — matches the repo
-- **REPO-NEWER** — you still have exactly what was installed; the repo moved on
+- **REPO-NEWER** — you still have exactly what was installed and the repo moved
+  on; updated automatically (with a backup), since there is no edit to lose
 - **LOCAL-EDIT** — matches neither; changed by hand, never touched without `--force`
 - **UNTRACKED** — differs and was never recorded, so it can't be attributed
 - **HOMEBREW-STUB** — `~/.zprofile` holds only Homebrew's `shellenv` line;

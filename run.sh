@@ -57,7 +57,10 @@ if [[ "$OS" == "Darwin" ]]; then
     [ "$rc" -eq 3 ] && echo "Some dotfiles differ and were left alone -- see the list above."
 
 elif [[ "$OS" == "Linux" ]]; then
-    echo "Detected Linux. Setup not configured!"
+    # Exit non-zero: printing "not configured" and exiting 0 read as success
+    # to anything that ran this, with nothing installed.
+    echo "Detected Linux. Setup not configured!" >&2
+    exit 1
 else
     echo "Unsupported operating system: $OS"
     exit 1
