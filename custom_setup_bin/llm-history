@@ -362,7 +362,41 @@ def openai_log_dirs():
         dirs.add(d if os.path.isabs(d) else os.path.join(base, d))
     for p in project_dirs():
         dirs.add(os.path.join(p, "logs", "openai"))
-    return sorted(d for d in dirs if os.path.isdir(d) and os.listdir(d))
+    found = sorted(d for d in dirs if os.path.isdir(d) and os.listdir(d))
+    safe = []
+    for d in found:
+        ok, why = log_dir_is_safe(d)
+        if ok:
+            safe.append(d)
+        else:
+            print(f"Skipping {d.replace(HOME, '~')}: {why}", file=sys.stderr)
+    return safe
+
+
+def _within(path, parent):
+    return path == parent or path.startswith(parent.rstrip(os.sep) + os.sep)
+
+
+def log_dir_is_safe(d):
+    """Is d safe for `wipe` to delete wholesale?
+
+    openAILoggingDir comes from settings.json -- including the .qwen/settings.json
+    of any repo you have run qwen in, cloned ones too -- and `wipe` rmtree's it.
+    "." would take the whole project with it, "~" your home folder. So refuse
+    any folder that is, or contains, your home, a project, ~/.qwen or ~/.ollama;
+    and, for a folder inside a project (say "src"), refuse unless everything in
+    it looks like an API log. Paths are resolved first so a symlink cannot dodge
+    either check.
+    """
+    real = os.path.realpath(d)
+    for p in [HOME, QWEN, OLLAMA, os.sep] + project_dirs():
+        if _within(os.path.realpath(p), real):
+            return False, f"it is or contains {p.replace(HOME, '~') or '/'}"
+    for root, _, files in os.walk(real):
+        for f in files:
+            if not f.endswith((".json", ".jsonl", ".log")):
+                return False, f"it holds {os.path.join(root, f).replace(HOME, '~')}, which is not an API log"
+    return True, ""
 
 
 def project_local_qwen_dirs():
