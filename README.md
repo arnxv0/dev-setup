@@ -178,7 +178,11 @@ locally don't register as drift. To make them the version every machine gets:
 cp ~/.config/nvim/lazy-lock.json dots/.config/nvim/lazy-lock.json
 ```
 
-To bring a machine back to the pinned versions, run `:Lazy restore` in nvim.
+`:Lazy restore` brings plugins back to the versions in *this machine's*
+lockfile. When those differ from the repo's (a machine set up before the
+lockfile was tracked, say), setup prints a `PINS` line with the command that
+adopts the repo's pins. Plugins that are off on a machine, such as minuet-ai
+without `--llm`, don't count as a difference.
 
 ## Language servers
 

@@ -32,7 +32,11 @@ return {
           }
           return config
         end,
-        color    = { enabled = false, background = false, foreground = false, virtual_text = true, virtual_text_str = '■' },
+        -- No `color` table: flutter-tools deprecated plugin-managed document
+        -- colours on Neovim 0.12, which highlights them itself (on by default;
+        -- vim.lsp.document_color.enable(false) turns it off). Ours had
+        -- enabled = false, so dropping it changes nothing -- except the
+        -- "lsp.color is deprecated" warning newer flutter-tools prints.
         settings = {
           showTodos = true, completeFunctionCalls = true,
           renameFilesWithClasses = 'prompt', enableSnippets = true, updateImportsOnRename = true,

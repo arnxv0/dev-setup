@@ -33,6 +33,10 @@ return {
       -- ON VimEnter, so an autocmd registered here would be too late to fire.
       vim.schedule(function()
         if vim.v.this_session ~= '' then return end     -- already tracking
+        -- headless (scripts, `nvim --headless +Lazy! restore`): no editor to
+        -- restore later, and it would write Session.vim into whatever
+        -- directory the command happened to run in
+        if #vim.api.nvim_list_uis() == 0 then return end
         if vim.fn.exists(':Obsess') == 0 then return end
         -- only when launched on a directory (how tmux-sessionizer starts nvim)
         local on_dir = (argc == 0)

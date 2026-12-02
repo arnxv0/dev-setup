@@ -61,7 +61,7 @@ pst() {
     case "$1" in
         OK|ENABLED)                         c="$C_GRN" ;;
         INSTALLED|UPDATED|NEW)              c="$C_CYN" ;;
-        REPO-NEWER|HOMEBREW-STUB|DISABLE|DISABLED) c="$C_YLW" ;;
+        REPO-NEWER|HOMEBREW-STUB|DISABLE|DISABLED|PINS) c="$C_YLW" ;;
         LOCAL-EDIT|UNTRACKED)               c="$C_RED" ;;
         SKIPPED)                            c="$C_DIM" ;;
         *)                                  c='' ;;
@@ -409,6 +409,34 @@ if [ -d "$DOTS/.config" ]; then
         name=$(basename "$src")
         process "$src" "$HOME/.config/$name" "~/.config/$name"
     done
+fi
+
+# ── plugin pins ──────────────────────────────────────────────────────────────
+# A machine's own lazy-lock.json is deliberately never overwritten, so plugin
+# updates made there survive. The flip side: a machine whose lockfile came
+# from somewhere else -- e.g. an install from before the lockfile was tracked
+# -- keeps those pins, and `:Lazy restore` restores to them, not to ours. So
+# say when they differ, and how to adopt the repo's.
+check_plugin_pins() {
+    local mine="$HOME/.config/nvim/lazy-lock.json" repo="$DOTS/.config/nvim/lazy-lock.json" n
+    [ -f "$mine" ] && [ -f "$repo" ] || return 0
+    cmp -s "$mine" "$repo" && return 0
+    # Compare commits only for plugins both files list: a plugin that is off
+    # on this machine (minuet-ai without --llm) is simply absent from its
+    # lockfile, and that is not drift. lazy writes one plugin per line.
+    n=$(awk -F'"' '
+        /"commit"/ { for (i = 1; i < NF; i++) if ($i == "commit") c = $(i + 2)
+                     if (FNR == NR) pin[$2] = c
+                     else if (($2 in pin) && pin[$2] != c) d++ }
+        END { print d + 0 }' "$repo" "$mine")
+    [ "$n" -eq 0 ] && return 0
+    pst 'PINS'; printf ' nvim plugin versions  -- %s differ from the repo'"'"'s lazy-lock.json\n' "$n"
+    printf '      %suse repo pins:%s  cp %s %s && nvim --headless "+Lazy! restore" +qa\n' \
+        "$C_DIM" "$C_RST" "${repo/#$HOME/~}" "${mine/#$HOME/~}"
+    printf '      %skeep yours:%s     nothing to do\n' "$C_DIM" "$C_RST"
+}
+if [ -z "$ONLY" ] || case "~/.config/nvim" in *"$ONLY"*) true ;; *) false ;; esac; then
+    check_plugin_pins
 fi
 
 # ── ~/.zshrc hook ────────────────────────────────────────────────────────────
