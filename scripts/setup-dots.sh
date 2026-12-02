@@ -195,6 +195,31 @@ install_item() {
     find "$dest" -mindepth 1 -type d -empty -delete 2>/dev/null
 }
 
+# Under an item that needs a decision, print the exact commands -- real paths,
+# ready to copy -- rather than a template to fill in. Paths use ~ so they read
+# naturally; unquoted ~ still expands when pasted. The --only argument is the
+# item's label in single quotes, which always selects exactly that item.
+SELF="$REPO/scripts/setup-dots.sh"
+print_fix_cmds() {
+    local src="$1" dest="$2" label="$3" kind="$4"
+    local d="${dest/#$HOME/~}" s="${src/#$HOME/~}" me="${SELF/#$HOME/~}"
+    local diffcmd="diff" e
+    if [ -d "$src" ]; then
+        # skip what setup itself ignores (lazy-lock.json, ...): otherwise the
+        # comparison is noise about files that are never installed or judged
+        diffcmd="diff -ru"
+        for e in "${EXCLUDES[@]}"; do diffcmd="$diffcmd -x '$e'"; done
+    fi
+    case "$kind" in
+        apply)
+            printf '      apply now:      %s --only %s\n' "$me" "'$label'" ;;
+        decide)
+            printf '      see difference: %s %s %s\n' "$diffcmd" "$d" "$s"
+            printf '      use repo copy:  %s --force --only %s\n' "$me" "'$label'"
+            printf '      keep yours:     nothing to do\n' ;;
+    esac
+}
+
 n_new=0; n_ok=0; n_updated=0; n_drift=0; n_blocked=0; n_untracked=0; n_skipped=0
 
 # On a fresh Mac the Homebrew installer tells you to create ~/.zprofile holding
@@ -286,15 +311,19 @@ process() {
     case "$why" in
         REPO-NEWER)
             printf '  %-10s %s  -- unchanged since our last install; a plain run updates it\n' "$why" "$label"
+            print_fix_cmds "$src" "$dest" "$label" apply
             n_drift=$((n_drift+1)) ;;
         HOMEBREW-STUB)
             printf '  %-10s %s  -- only Homebrew'"'"'s shellenv line; ours runs it too, safe to replace\n' "$why" "$label"
+            print_fix_cmds "$src" "$dest" "$label" apply
             n_drift=$((n_drift+1)) ;;
         UNTRACKED)
             printf '  %-10s %s  -- differs, never tracked; compare before applying\n' "$why" "$label"
+            print_fix_cmds "$src" "$dest" "$label" decide
             n_untracked=$((n_untracked+1)) ;;
         *)
             printf '  %-10s %s  -- edited outside the repo; NOT touched\n' "$why" "$label"
+            print_fix_cmds "$src" "$dest" "$label" decide
             n_blocked=$((n_blocked+1)) ;;
     esac
 }
@@ -487,10 +516,8 @@ echo "manifest: ${MANIFEST#$HOME/}"
 
 if [ "$n_drift" -gt 0 ] || [ "$n_blocked" -gt 0 ] || [ "$n_untracked" -gt 0 ]; then
     echo
-    echo "Nothing differing was overwritten. Review with:"
-    echo "  diff -ru ~/<item> $DOTS/<item>"
-    echo "Then apply one at a time with:"
-    echo "  ./scripts/setup-dots.sh --force --only <name>"
+    echo "Nothing you edited was overwritten. The commands under each item above"
+    echo "are ready to copy."
     exit 3
 fi
 exit 0

@@ -143,6 +143,17 @@ as installed, which is what distinguishes:
 - **HOMEBREW-STUB** — `~/.zprofile` holds only Homebrew's `shellenv` line;
   replaced automatically, since the repo's `.zprofile` does the same thing
 
+Under every item that needs a decision, setup prints the exact commands with
+real paths filled in — see the difference, take the repo's copy, or apply an
+update — so they can be copied straight from the output:
+
+```
+  UNTRACKED  ~/.tmux.conf  -- differs, never tracked; compare before applying
+      see difference: diff ~/.tmux.conf ~/Desktop/Repos/dev-setup/dots/.tmux.conf
+      use repo copy:  ~/Desktop/Repos/dev-setup/scripts/setup-dots.sh --force --only '~/.tmux.conf'
+      keep yours:     nothing to do
+```
+
 Backups go to `~/.local/share/dev-setup/backup-<timestamp>/`. `~/.zshrc` is
 never replaced — setup only appends one guarded `source` line if absent.
 
