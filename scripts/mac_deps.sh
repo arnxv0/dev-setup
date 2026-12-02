@@ -56,21 +56,22 @@ try() {
         N_FAILED=$((N_FAILED+1))
         FAILED="$FAILED
   - $*"
+        return 1
     fi
 }
 
 # ── lazygit ──────────────────────────────────────────────────────────────────
 if ! command -v lazygit &> /dev/null; then
-    try brew install lazygit
-    echo "lazygit installed."
+    try brew install lazygit \
+        && echo "lazygit installed."
 else
     echo "lazygit already installed."
 fi
 
 # ── Neovim (ensure 0.12+) ─────────────────────────────────────────────────────
 if ! command -v nvim &> /dev/null; then
-    try brew install neovim
-    echo "Neovim installed."
+    try brew install neovim \
+        && echo "Neovim installed."
 else
     echo "Neovim found — upgrading to ensure 0.12+..."
     brew upgrade neovim 2>/dev/null || echo "Neovim is already at the latest version."
@@ -78,32 +79,32 @@ fi
 
 # ── tmux ─────────────────────────────────────────────────────────────────────
 if ! command -v tmux &> /dev/null; then
-    try brew install tmux
-    echo "tmux installed."
+    try brew install tmux \
+        && echo "tmux installed."
 else
     echo "tmux already installed."
 fi
 
 # ── git ──────────────────────────────────────────────────────────────────────
 if ! command -v git &> /dev/null; then
-    try brew install git
-    echo "git installed."
+    try brew install git \
+        && echo "git installed."
 else
     echo "git already installed."
 fi
 
 # ── ripgrep ──────────────────────────────────────────────────────────────────
 if ! command -v rg &> /dev/null; then
-    try brew install ripgrep
-    echo "ripgrep installed."
+    try brew install ripgrep \
+        && echo "ripgrep installed."
 else
     echo "ripgrep already installed."
 fi
 
 # ── fzf ──────────────────────────────────────────────────────────────────────
 if ! command -v fzf &> /dev/null; then
-    try brew install fzf
-    echo "fzf installed."
+    try brew install fzf \
+        && echo "fzf installed."
 else
     echo "fzf already installed."
 fi
@@ -111,25 +112,33 @@ fi
 # ── tree-sitter CLI (required by nvim-treesitter main branch to compile parsers)
 # NOTE: the `tree-sitter` formula is library-only; the CLI is `tree-sitter-cli`.
 if ! command -v tree-sitter &> /dev/null; then
-    try brew install tree-sitter-cli
-    echo "tree-sitter CLI installed."
+    try brew install tree-sitter-cli \
+        && echo "tree-sitter CLI installed."
 else
     echo "tree-sitter CLI already installed."
 fi
 
 # ── Hack Nerd Font ────────────────────────────────────────────────────────────
 # Used by Ghostty and Neovim (web-devicons, lualine icons, etc.)
-if ! brew list --cask font-hack-nerd-font &> /dev/null; then
-    try brew install --cask font-hack-nerd-font
-    echo "font-hack-nerd-font installed."
+# Installed by hand (downloaded .ttf files) counts too: `brew install` refuses
+# to overwrite fonts it did not put there, and that refusal would stop run.sh.
+if ! brew list --cask font-hack-nerd-font &> /dev/null \
+   && ! ls "$HOME/Library/Fonts" /Library/Fonts 2>/dev/null | grep -q '^HackNerdFont'; then
+    try brew install --cask font-hack-nerd-font \
+        && echo "font-hack-nerd-font installed."
 else
     echo "font-hack-nerd-font already installed."
 fi
 
 # ── Ghostty terminal emulator ─────────────────────────────────────────────────
-if ! brew list --cask ghostty &> /dev/null; then
-    try brew install --cask ghostty
-    echo "Ghostty installed."
+# Installed from ghostty.org's .dmg counts too. Homebrew does not know about
+# that copy, and `brew install --cask ghostty` then fails with "It seems there
+# is already an App at '/Applications/Ghostty.app'" -- which, now that a failed
+# install stops run.sh, would block the dotfiles over an app that is present.
+if ! brew list --cask ghostty &> /dev/null \
+   && [ ! -d /Applications/Ghostty.app ] && [ ! -d "$HOME/Applications/Ghostty.app" ]; then
+    try brew install --cask ghostty \
+        && echo "Ghostty installed."
 else
     echo "Ghostty already installed."
 fi
@@ -140,8 +149,8 @@ fi
 # it with `ollama pull <model>` if it is missing. --no-llm never uninstalls.
 if [ "$LLM" -eq 1 ]; then
     if ! command -v ollama &> /dev/null; then
-        try brew install ollama
-        echo "Ollama installed. Start it with: brew services start ollama"
+        try brew install ollama \
+            && echo "Ollama installed. Start it with: brew services start ollama"
     else
         echo "Ollama already installed."
     fi
