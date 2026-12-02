@@ -149,10 +149,20 @@ update — so they can be copied straight from the output:
 
 ```
   UNTRACKED  ~/.tmux.conf  -- differs, never tracked; compare before applying
-      see difference: diff ~/.tmux.conf ~/Desktop/Repos/dev-setup/dots/.tmux.conf
+      see difference: ~/Desktop/Repos/dev-setup/scripts/setup-dots.sh --diff '~/.tmux.conf'
       use repo copy:  ~/Desktop/Repos/dev-setup/scripts/setup-dots.sh --force --only '~/.tmux.conf'
       keep yours:     nothing to do
 ```
+
+`--diff` shows the item as yours vs the repo's through git's coloured, paged
+diff — `-` lines are yours, `+` lines are what taking the repo's copy would put
+there — and skips files setup ignores, like `lazy-lock.json`. Statuses are
+coloured in a terminal (green nothing to do, cyan changed, yellow update
+waiting, red needs your decision); piped output and `NO_COLOR=1` stay plain.
+
+If tmux plugins fail to install, `scripts/install-tmux-plugins.sh` says why
+and retries on its own; it works from inside tmux without touching your
+sessions.
 
 Backups go to `~/.local/share/dev-setup/backup-<timestamp>/`. `~/.zshrc` is
 never replaced — setup only appends one guarded `source` line if absent.

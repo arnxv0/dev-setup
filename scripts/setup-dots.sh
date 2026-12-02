@@ -34,11 +34,41 @@ MANIFEST="$STATE_DIR/manifest"
 FORCE=0
 CHECK=0
 ONLY=""
+DIFF=""
 LLM=""   # "" = keep this machine's current choice, 1 = enable, 0 = disable
 LLM_MARKER="$HOME/.config/dev-setup/llm"
 
 # generated/runtime files that live alongside config but are not config
 EXCLUDES=( '.DS_Store' 'lazy-lock.json' 'tags' '.luarc.json' 'test.sh' )
+
+# ── colour ───────────────────────────────────────────────────────────────────
+# Only on a terminal, so logs and pipes stay plain; NO_COLOR (no-color.org)
+# and TERM=dumb turn it off. Statuses are coloured by what they ask of you:
+#   green  nothing to do        cyan  setup changed something
+#   yellow an update is waiting red   needs your decision
+# The copyable command lines stay uncoloured so pasting never drags escapes.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+    C_RST=$'\033[0m'; C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'
+    C_GRN=$'\033[32m'; C_CYN=$'\033[36m'; C_YLW=$'\033[33m'; C_RED=$'\033[1;31m'
+else
+    C_RST=''; C_BOLD=''; C_DIM=''; C_GRN=''; C_CYN=''; C_YLW=''; C_RED=''
+fi
+
+# Print a status word padded to the status column, in its colour. Padding is
+# applied to the bare word first, so escape codes never skew the alignment.
+pst() {
+    local c
+    case "$1" in
+        OK|ENABLED)                         c="$C_GRN" ;;
+        INSTALLED|UPDATED|NEW)              c="$C_CYN" ;;
+        REPO-NEWER|HOMEBREW-STUB|DISABLE|DISABLED) c="$C_YLW" ;;
+        LOCAL-EDIT|UNTRACKED)               c="$C_RED" ;;
+        SKIPPED)                            c="$C_DIM" ;;
+        *)                                  c='' ;;
+    esac
+    printf '  %s%-10s%s' "$c" "$1" "$C_RST"
+}
+section() { printf '%s%s%s\n' "$C_BOLD" "$1" "$C_RST"; }
 
 usage() {
     cat <<USAGE
@@ -49,6 +79,8 @@ usage: setup-dots.sh [--check] [--force] [--only P] [--llm | --no-llm]
   --check     report only; change nothing
   --force     also overwrite hand-edited items (one timestamped backup is kept)
   --only P    restrict to items whose name contains P (repeatable-safe substring)
+  --diff I    show item I as yours vs the repo's, coloured and paged
+              (I is the name setup prints, e.g. '~/.tmux.conf' or 'bin/fcs')
   --llm       enable LLM features on this machine (remembered for later runs)
   --no-llm    disable them again (your API key file is kept)
 
@@ -63,6 +95,8 @@ while [ $# -gt 0 ]; do
         --force) FORCE=1 ;;
         --check|--dry-run) CHECK=1 ;;
         --only) shift; ONLY="${1:-}" ;;
+        --diff) shift; DIFF="${1:-}"
+                [ -n "$DIFF" ] || { echo "--diff needs an item, e.g. --diff '~/.tmux.conf'" >&2; exit 2; } ;;
         --llm) LLM=1 ;;
         --no-llm) LLM=0 ;;
         -h|--help) usage; exit 0 ;;
@@ -201,22 +235,15 @@ install_item() {
 # item's label in single quotes, which always selects exactly that item.
 SELF="$REPO/scripts/setup-dots.sh"
 print_fix_cmds() {
-    local src="$1" dest="$2" label="$3" kind="$4"
-    local d="${dest/#$HOME/~}" s="${src/#$HOME/~}" me="${SELF/#$HOME/~}"
-    local diffcmd="diff" e
-    if [ -d "$src" ]; then
-        # skip what setup itself ignores (lazy-lock.json, ...): otherwise the
-        # comparison is noise about files that are never installed or judged
-        diffcmd="diff -ru"
-        for e in "${EXCLUDES[@]}"; do diffcmd="$diffcmd -x '$e'"; done
-    fi
+    local label="$3" kind="$4"
+    local me="${SELF/#$HOME/~}"
     case "$kind" in
         apply)
-            printf '      apply now:      %s --only %s\n' "$me" "'$label'" ;;
+            printf '      %sapply now:%s      %s --only %s\n' "$C_DIM" "$C_RST" "$me" "'$label'" ;;
         decide)
-            printf '      see difference: %s %s %s\n' "$diffcmd" "$d" "$s"
-            printf '      use repo copy:  %s --force --only %s\n' "$me" "'$label'"
-            printf '      keep yours:     nothing to do\n' ;;
+            printf '      %ssee difference:%s %s --diff %s\n' "$C_DIM" "$C_RST" "$me" "'$label'"
+            printf '      %suse repo copy:%s  %s --force --only %s\n' "$C_DIM" "$C_RST" "$me" "'$label'"
+            printf '      %skeep yours:%s     nothing to do\n' "$C_DIM" "$C_RST" ;;
     esac
 }
 
@@ -258,11 +285,11 @@ process() {
 
     if [ ! -e "$dest" ]; then
         if [ "$CHECK" -eq 1 ]; then
-            printf '  %-10s %s\n' 'NEW' "$label"
+            pst 'NEW'; printf ' %s\n' "$label"
         else
             install_item "$src" "$dest"
             manifest_set "$label" "$hs"
-            printf '  %-10s %s\n' 'INSTALLED' "$label"
+            pst 'INSTALLED'; printf ' %s\n' "$label"
         fi
         n_new=$((n_new+1)); return
     fi
@@ -270,7 +297,7 @@ process() {
     if [ "$hs" = "$hd" ]; then
         # already correct; record the hash if we had not tracked it before
         [ -n "$hm" ] || manifest_set "$label" "$hs"
-        printf '  %-10s %s\n' 'OK' "$label"
+        pst 'OK'; printf ' %s\n' "$label"
         n_ok=$((n_ok+1)); return
     fi
 
@@ -304,31 +331,64 @@ process() {
         b=$(backup_of "$dest")
         install_item "$src" "$dest"
         manifest_set "$label" "$hs"
-        printf '  %-10s %s  (was %s; backup: %s)\n' 'UPDATED' "$label" "$why" "${b#$HOME/}"
+        pst 'UPDATED'; printf ' %s  (was %s; backup: %s)\n' "$label" "$why" "${b#$HOME/}"
         n_updated=$((n_updated+1)); return
     fi
 
     case "$why" in
         REPO-NEWER)
-            printf '  %-10s %s  -- unchanged since our last install; a plain run updates it\n' "$why" "$label"
+            pst "$why"; printf ' %s  -- unchanged since our last install; a plain run updates it\n' "$label"
             print_fix_cmds "$src" "$dest" "$label" apply
             n_drift=$((n_drift+1)) ;;
         HOMEBREW-STUB)
-            printf '  %-10s %s  -- only Homebrew'"'"'s shellenv line; ours runs it too, safe to replace\n' "$why" "$label"
+            pst "$why"; printf ' %s  -- only Homebrew'"'"'s shellenv line; ours runs it too, safe to replace\n' "$label"
             print_fix_cmds "$src" "$dest" "$label" apply
             n_drift=$((n_drift+1)) ;;
         UNTRACKED)
-            printf '  %-10s %s  -- differs, never tracked; compare before applying\n' "$why" "$label"
+            pst "$why"; printf ' %s  -- differs, never tracked; compare before applying\n' "$label"
             print_fix_cmds "$src" "$dest" "$label" decide
             n_untracked=$((n_untracked+1)) ;;
         *)
-            printf '  %-10s %s  -- edited outside the repo; NOT touched\n' "$why" "$label"
+            pst "$why"; printf ' %s  -- edited outside the repo; NOT touched\n' "$label"
             print_fix_cmds "$src" "$dest" "$label" decide
             n_blocked=$((n_blocked+1)) ;;
     esac
 }
 
-echo "dev-setup: dotfiles"
+# ── --diff: one item, yours vs the repo's ───────────────────────────────────
+# Both sides are copied into a scratch dir as yours/ and repo/, minus
+# $EXCLUDES, and handed to `git diff --no-index`: colour, a pager, files only
+# on one side shown as added/removed, and headers that say which side is which
+# (a/yours/... vs b/repo/...). `-` lines are yours, `+` lines are the repo's --
+# i.e. what taking the repo's copy would change.
+if [ -n "$DIFF" ]; then
+    case "$DIFF" in
+        '~/.config/'*) dsrc="$DOTS/.config/${DIFF#\~/.config/}"; ddst="$HOME/.config/${DIFF#\~/.config/}" ;;
+        '~/'*)         dsrc="$DOTS/${DIFF#\~/}";                 ddst="$HOME/${DIFF#\~/}" ;;
+        'bin/'*)       dsrc="$BIN_SRC/${DIFF#bin/}";             ddst="$BIN_DEST/${DIFF#bin/}" ;;
+        *) echo "unknown item: $DIFF  (use the name setup prints, e.g. '~/.tmux.conf')" >&2; exit 2 ;;
+    esac
+    [ -e "$dsrc" ] || { echo "not in the repo: $DIFF" >&2; exit 2; }
+    [ -e "$ddst" ] || { echo "not installed yet: $DIFF -- nothing to compare" >&2; exit 2; }
+    scratch=$(mktemp -d) || exit 1
+    name=$(basename "$dsrc")
+    mkdir -p "$scratch/yours" "$scratch/repo"
+    cp -R "$ddst" "$scratch/yours/$name"
+    cp -R "$dsrc" "$scratch/repo/$name"
+    for e in "${EXCLUDES[@]}"; do
+        find "$scratch" -name "$e" -type f -delete 2>/dev/null
+    done
+    printf '%s- yours (%s)%s   %s+ repo (%s)%s\n' \
+        "$C_RED" "${ddst/#$HOME/~}" "$C_RST" "$C_GRN" "${dsrc/#$HOME/~}" "$C_RST"
+    ( cd "$scratch" && git -c core.quotepath=off diff --no-index --color=auto -- yours repo )
+    rc=$?
+    rm -rf "${scratch:?}"
+    # git exits 1 when there are differences; that is the point, not an error
+    [ "$rc" -le 1 ] && exit 0
+    exit "$rc"
+fi
+
+section "dev-setup: dotfiles"
 [ "$CHECK" -eq 1 ] && echo "(check mode -- nothing will be changed)"
 
 # ── $HOME-level dotfiles (everything in dots/ except .config) ────────────────
@@ -360,12 +420,12 @@ ensure_zshrc_hook() {
     local rc="$HOME/.zshrc"
     local marker='# >>> dev-setup >>>'
     if [ -f "$rc" ] && grep -qF "$marker" "$rc"; then
-        printf '  %-10s %s\n' 'OK' '~/.zshrc hook'
+        pst 'OK'; printf ' %s\n' '~/.zshrc hook'
         n_ok=$((n_ok+1))
         return
     fi
     if [ "$CHECK" -eq 1 ]; then
-        printf '  %-10s %s\n' 'NEW' '~/.zshrc hook'
+        pst 'NEW'; printf ' %s\n' '~/.zshrc hook'
         n_new=$((n_new+1))
         return
     fi
@@ -374,12 +434,12 @@ ensure_zshrc_hook() {
         printf '%s\n' '[ -f "$HOME/.dev-setup.zsh" ] && source "$HOME/.dev-setup.zsh"'
         printf '%s\n' '# <<< dev-setup <<<'
     } >> "$rc"
-    printf '  %-10s %s\n' 'INSTALLED' '~/.zshrc hook'
+    pst 'INSTALLED'; printf ' %s\n' '~/.zshrc hook'
     n_new=$((n_new+1))
 }
 
 if [ -z "$ONLY" ] || case "~/.zshrc hook" in *"$ONLY"*) true ;; *) false ;; esac; then
-    echo "dev-setup: shell hook"
+    section "dev-setup: shell hook"
     ensure_zshrc_hook
 fi
 
@@ -390,31 +450,31 @@ ensure_llm_marker() {
     local label='LLM features'
     if [ "$LLM" = 0 ]; then
         if [ ! -e "$LLM_MARKER" ]; then
-            printf '  %-10s %s\n' 'OK' "$label (disabled)"
+            pst 'OK'; printf ' %s\n' "$label (disabled)"
             n_ok=$((n_ok+1))
         elif [ "$CHECK" -eq 1 ]; then
-            printf '  %-10s %s\n' 'DISABLE' "$label"
+            pst 'DISABLE'; printf ' %s\n' "$label"
         else
             rm -f "$LLM_MARKER"
-            printf '  %-10s %s  (API key file kept)\n' 'DISABLED' "$label"
+            pst 'DISABLED'; printf ' %s  (API key file kept)\n' "$label"
         fi
         return
     fi
     if [ -e "$LLM_MARKER" ]; then
-        printf '  %-10s %s\n' 'OK' "$label (enabled)"
+        pst 'OK'; printf ' %s\n' "$label (enabled)"
         n_ok=$((n_ok+1)); return
     fi
     if [ "$LLM" != 1 ]; then
-        printf '  %-10s %s  -- off; enable with --llm\n' 'SKIPPED' "$label"
+        pst 'SKIPPED'; printf ' %s  -- off; enable with --llm\n' "$label"
         return
     fi
     if [ "$CHECK" -eq 1 ]; then
-        printf '  %-10s %s\n' 'NEW' "$label"
+        pst 'NEW'; printf ' %s\n' "$label"
         n_new=$((n_new+1)); return
     fi
     mkdir -p "$(dirname "$LLM_MARKER")"
     printf 'enabled by dev-setup on %s\n' "$(date +%Y-%m-%d)" > "$LLM_MARKER"
-    printf '  %-10s %s\n' 'ENABLED' "$label"
+    pst 'ENABLED'; printf ' %s\n' "$label"
     n_new=$((n_new+1))
 }
 
@@ -427,11 +487,11 @@ ensure_secrets() {
         case "$label" in *"$ONLY"*) ;; *) return ;; esac
     fi
     if [ -e "$f" ]; then
-        printf '  %-10s %s\n' 'OK' "$label"
+        pst 'OK'; printf ' %s\n' "$label"
         n_ok=$((n_ok+1)); return
     fi
     if [ "$CHECK" -eq 1 ]; then
-        printf '  %-10s %s -> %s\n' 'NEW' "$label" "${f/#$HOME/~}"
+        pst 'NEW'; printf ' %s -> %s\n' "$label" "${f/#$HOME/~}"
         n_new=$((n_new+1)); return
     fi
     mkdir -p "$(dirname "$f")"
@@ -446,12 +506,12 @@ ensure_secrets() {
 # export MINUET_LOCAL_MODEL=qwen3.8-coder:latest
 SECRETS
     )
-    printf '  %-10s %s -> %s\n' 'INSTALLED' "$label" "${f/#$HOME/~}"
+    pst 'INSTALLED'; printf ' %s -> %s\n' "$label" "${f/#$HOME/~}"
     n_new=$((n_new+1))
 }
 
 if [ -z "$ONLY" ] || case "LLM features" in *"$ONLY"*) true ;; *) false ;; esac; then
-    echo "dev-setup: llm"
+    section "dev-setup: llm"
     ensure_llm_marker
     # in --check mode with --llm the marker is not written yet; ask what WOULD be
     if [ -e "$LLM_MARKER" ] || { [ "$LLM" = 1 ] && [ "$CHECK" -eq 1 ]; }; then
@@ -481,25 +541,25 @@ ensure_git_ignore() {
     fi
 
     if [ -f "$target" ] && grep -qxF 'Session.vim' "$target"; then
-        printf '  %-10s %s\n' 'OK' "$label"
+        pst 'OK'; printf ' %s\n' "$label"
         n_ok=$((n_ok+1)); return
     fi
     if [ "$CHECK" -eq 1 ]; then
-        printf '  %-10s %s -> %s\n' 'NEW' "$label" "${target/#$HOME/~}"
+        pst 'NEW'; printf ' %s -> %s\n' "$label" "${target/#$HOME/~}"
         n_new=$((n_new+1)); return
     fi
     mkdir -p "$(dirname "$target")"
     printf '\n# vim-obsession session files (dev-setup)\nSession.vim\n' >> "$target"
-    printf '  %-10s %s -> %s\n' 'INSTALLED' "$label" "${target/#$HOME/~}"
+    pst 'INSTALLED'; printf ' %s -> %s\n' "$label" "${target/#$HOME/~}"
     n_new=$((n_new+1))
 }
 
-echo "dev-setup: git"
+section "dev-setup: git"
 ensure_git_ignore
 
 # ── runtime scripts on PATH ──────────────────────────────────────────────────
 if [ -d "$BIN_SRC" ]; then
-    echo "dev-setup: bin"
+    section "dev-setup: bin"
     mkdir -p "$BIN_DEST"
     for src in "$BIN_SRC"/*; do
         [ -e "$src" ] || continue
@@ -516,8 +576,8 @@ echo "manifest: ${MANIFEST#$HOME/}"
 
 if [ "$n_drift" -gt 0 ] || [ "$n_blocked" -gt 0 ] || [ "$n_untracked" -gt 0 ]; then
     echo
-    echo "Nothing you edited was overwritten. The commands under each item above"
-    echo "are ready to copy."
+    printf '%sNothing you edited was overwritten.%s The commands under each item\n' "$C_YLW" "$C_RST"
+    echo "above are ready to copy."
     exit 3
 fi
 exit 0
