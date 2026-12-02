@@ -22,16 +22,34 @@ return {
       --   Cannot find package "vhdl-ls"
       -- Filter against the registry so a package being renamed or dropped
       -- upstream degrades to a warning instead of breaking the config.
+      --
+      -- A server is only installed when its language's toolchain is on PATH.
+      -- Mason builds npm servers with npm and gopls with go; without them every
+      -- install failed on a fresh laptop. Python and JS/TS are the core set --
+      -- pyright is an npm package too, so both need node, which mac_deps.sh
+      -- installs -- and the rest switch themselves on once you install that
+      -- language: add Go and gopls appears on the next start. clangd is
+      -- omitted because macOS's command line tools already ship it at
+      -- /usr/bin/clangd.
       local want = {
-        'lua-language-server', 'gopls', 'rust-analyzer', 'pyright',
-        'typescript-language-server', 'clangd', 'astro-language-server',
-        'tailwindcss-language-server', 'haskell-language-server',
-        'stylua', 'prettier', 'clang-format',
+        ['pyright'] = 'npm', -- the Python server is itself an npm package
+        ['clang-format'] = 'python3',
+        ['typescript-language-server'] = 'npm',
+        ['prettier'] = 'npm',
+        ['tailwindcss-language-server'] = 'npm',
+        ['astro-language-server'] = 'npm',
+        ['lua-language-server'] = true,
+        ['stylua'] = true,
+        ['gopls'] = 'go',
+        ['rust-analyzer'] = 'cargo',
+        ['haskell-language-server'] = 'ghcup',
       }
       local ok, mr = pcall(require, 'mason-registry')
       local install, missing = {}, {}
-      for _, pkg in ipairs(want) do
-        if not ok or mr.has_package(pkg) then
+      for pkg, needs in pairs(want) do
+        if needs ~= true and vim.fn.executable(needs) == 0 then
+          -- toolchain absent: skip quietly, it is optional
+        elseif not ok or mr.has_package(pkg) then
           table.insert(install, pkg)
         else
           table.insert(missing, pkg)

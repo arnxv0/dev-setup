@@ -109,6 +109,19 @@ else
     echo "fzf already installed."
 fi
 
+# ── Node.js (npm) ────────────────────────────────────────────────────────────
+# Mason installs the Python and JS/TS language servers (pyright,
+# typescript-language-server, prettier, tailwind, astro) with npm -- pyright is
+# an npm package too. Without node every one of them failed on a fresh laptop.
+# Any node already on PATH counts, nvm's included, so this never fights a
+# version manager.
+if ! command -v npm &> /dev/null; then
+    try brew install node \
+        && echo "Node.js installed."
+else
+    echo "Node.js already installed ($(command -v node))."
+fi
+
 # ── tree-sitter CLI (required by nvim-treesitter main branch to compile parsers)
 # NOTE: the `tree-sitter` formula is library-only; the CLI is `tree-sitter-cli`.
 if ! command -v tree-sitter &> /dev/null; then

@@ -155,3 +155,17 @@ cp ~/.config/nvim/lazy-lock.json dots/.config/nvim/lazy-lock.json
 ```
 
 To bring a machine back to the pinned versions, run `:Lazy restore` in nvim.
+
+## Language servers
+
+Mason installs a language server only when that language's toolchain is on
+PATH, so a missing toolchain is skipped quietly instead of failing:
+
+| Always (core) | When present |
+|---|---|
+| pyright, typescript-language-server, prettier, tailwind, astro (need node — `run.sh` installs it) | gopls (`go`) |
+| lua-language-server, stylua, clang-format | rust-analyzer (`cargo`) |
+| clangd — ships with macOS's command line tools | haskell-language-server (`ghcup`) |
+
+Install Go, Rust or GHC later and the matching server appears the next time nvim
+starts.
