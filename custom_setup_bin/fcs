@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
-selected=`cat ~/.fcs-languages ~/.fcs-command | fzf`
+# Cheat sheet lookup via cht.sh, in a new tmux window.
+#
+# Over https, so nothing on the network can swap the answer. The query goes
+# to the new window as an ARGUMENT, never pasted into a command string, so
+# quotes, `;` or `$(...)` in what you type are just text.
+selected=$(cat ~/.fcs-languages ~/.fcs-command | fzf)
 if [[ -z $selected ]]; then
     exit 0
 fi
 
-read -p "Enter Query: " query
+read -r -p "Enter Query: " query
+query=$(printf '%s' "$query" | tr ' ' '+')
 
-if grep -qs "$selected" ~/.fcs-languages; then
-    query=`echo $query | tr ' ' '+'`
-    tmux neww bash -c "echo \"curl cht.sh/$selected/$query/\" & curl cht.sh/$selected/$query & while [ : ]; do sleep 1; done"
+if grep -qxFs "$selected" ~/.fcs-languages; then
+    url="https://cht.sh/$selected/$query"
+    tmux neww bash -c 'echo "curl $1"; curl -s "$1"; while :; do sleep 1; done' _ "$url"
 else
-    tmux neww bash -c "curl -s cht.sh/$selected~$query | less"
+    url="https://cht.sh/$selected~$query"
+    tmux neww bash -c 'curl -s "$1" | less -R' _ "$url"
 fi

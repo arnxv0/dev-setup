@@ -27,7 +27,9 @@ return {
       require('minuet').setup {
         provider = 'openai_compatible',
         notify = 'warn',
-        enable_predicates = { llm.enabled },
+        -- Suggestions send the buffer to the backend (a cloud API when a key
+        -- is set). Never for files that are, or tend to hold, secrets.
+        enable_predicates = { llm.enabled, llm.not_secret },
         virtualtext = {
           auto_trigger_ft = { '*' },
           auto_trigger_ignore_ft = { 'TelescopePrompt', 'NvimTree', 'lazy', 'mason', 'help', 'gitcommit', 'devsetup-llm' },

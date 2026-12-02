@@ -51,7 +51,7 @@ _devsetup_resolve_histfile() {
     key=$("$tmuxbin" display -t "$TMUX_PANE" -p '#S-#I' 2>/dev/null) || return 0
     [[ -n "$key" ]] || return 0
 
-    mkdir -p "$HOME/.zsh_history.d" 2>/dev/null || return 0
+    mkdir -p -m 700 "$HOME/.zsh_history.d" 2>/dev/null || return 0
     HISTFILE="$HOME/.zsh_history.d/${key//\//_}"
     # zsh already read the global file at startup; load this pane's own history
     # now that we know which file it is.
@@ -72,6 +72,13 @@ setopt HIST_REDUCE_BLANKS
 # Every command also lands in one file so cross-project search still works
 # (Alt-r). Guarded so a bare Enter does not re-append the previous command.
 HISTALL="$HOME/.zsh_history_all"
+# Every command you type -- an inline key included -- ends up here, so only
+# you may read it. (Your home folder is readable by other accounts on macOS.)
+[[ -e "$HISTALL" ]] || : >> "$HISTALL"
+[[ -O "$HISTALL" && $(stat -f %Lp "$HISTALL") != 600 ]] && chmod 600 "$HISTALL"
+# the per-window files are already 600; their names list your sessions
+[[ -d "$HOME/.zsh_history.d" && -O "$HOME/.zsh_history.d" \
+   && $(stat -f %Lp "$HOME/.zsh_history.d") != 700 ]] && chmod 700 "$HOME/.zsh_history.d"
 _hist_mirror() {
     local last
     last=$(fc -ln -1 2>/dev/null)

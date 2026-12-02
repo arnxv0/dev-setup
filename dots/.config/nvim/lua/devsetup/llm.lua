@@ -209,6 +209,31 @@ end
 
 function M.enabled() return M.state.suggest and M.mode ~= 'none' and M.mode ~= nil end
 
+-- Files whose contents must never leave the machine as completion context.
+-- Matched on the file name (Lua patterns, anchored), plus anything under a
+-- folder that holds keys or credentials.
+local secret_names = {
+  '^%.env$', '^%.env%..+', '^.+%.env$', '^%.envrc$', '^secrets?%..+', '^.*credentials.*',
+  '^%.netrc$', '^%.npmrc$', '^%.pypirc$', '^%.pgpass$', '^%.git%-credentials$',
+  '^id_[%w_]+$', '^id_[%w_]+%.pub$', '^.+%.pem$', '^.+%.key$', '^.+%.p12$', '^.+%.pfx$',
+  '^.+%.keystore$', '^.+%.jks$', '^.+%.kdbx$', '^.+%.tfvars$', '^.+%.tfstate$',
+  '^service[-_]account.*%.json$', '^%.zsh_history.*', '^%.bash_history$',
+}
+local secret_dirs = { '/%.ssh/', '/%.gnupg/', '/%.aws/', '/%.kube/', '/%.docker/', '/%.config/gh/', '/%.config/dev%-setup/' }
+
+function M.not_secret()
+  local path = vim.api.nvim_buf_get_name(0)
+  if path == '' then return true end
+  local name = vim.fs.basename(path):lower()
+  for _, pat in ipairs(secret_names) do
+    if name:match(pat) then return false end
+  end
+  for _, pat in ipairs(secret_dirs) do
+    if path:find(pat) then return false end
+  end
+  return true
+end
+
 -- ── model lists ──────────────────────────────────────────────────────────────
 -- Keys go to curl on stdin (-H @-), never in argv, so they do not show up in
 -- `ps` for other processes on the machine.

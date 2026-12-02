@@ -39,6 +39,34 @@ if [ ! -f "$CONF" ] || ! grep -q "tmux-plugins/tpm" "$CONF"; then
     exit 1
 fi
 
+# ── pins ─────────────────────────────────────────────────────────────────────
+# TPM and its plugins run shell code inside tmux, so they are held to the
+# commits in tmux-plugins.lock instead of whatever is newest on GitHub -- a
+# compromised plugin repo cannot reach a machine until someone updates the
+# lock. A shallow clone may not have the commit yet; fetch just that one.
+LOCK="$REPO/scripts/tmux-plugins.lock"
+pin_plugins() {
+    local name sha dir bad=0
+    while read -r name sha; do
+        case "$name" in ''|'#'*) continue ;; esac
+        dir="$HOME/.tmux/plugins/$name"
+        [ -d "$dir/.git" ] || continue
+        [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$sha" ] && continue
+        git -C "$dir" cat-file -e "$sha^{commit}" 2>/dev/null \
+            || git -C "$dir" fetch --quiet --depth 1 origin "$sha" 2>/dev/null
+        if git -C "$dir" -c advice.detachedHead=false checkout --quiet "$sha" 2>/dev/null; then
+            echo "tmux plugin $name pinned to ${sha:0:7}."
+        else
+            echo "tmux plugin $name could NOT be pinned to ${sha:0:7}." >&2
+            bad=1
+        fi
+    done < "$LOCK"
+    return "$bad"
+}
+
+# TPM first, so the installer that runs below is the pinned one.
+pin_plugins || exit 1
+
 # mktemp under /tmp, not $TMPDIR: a tmux socket path has a ~104-byte limit and
 # macOS's per-user $TMPDIR alone is about 50.
 sockdir=$(mktemp -d /tmp/tpm-install.XXXXXX) || exit 1
@@ -47,6 +75,9 @@ rc=$?
 rm -rf "${sockdir:?}"
 
 if [ "$rc" -eq 0 ]; then
+    # TPM clones the plugins at their newest commit; move them to the pins
+    # before tmux next loads them.
+    pin_plugins || exit 1
     echo "tmux plugins installed."
     exit 0
 fi

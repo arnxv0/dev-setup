@@ -277,7 +277,16 @@ for sess in "${TARGETS[@]}"; do
                     # has zero 'badd' lines -- `nvim -S` on that gives an EMPTY
                     # editor, strictly worse than `nvim .`. Checked against the
                     # real files: all of them had 0 badd lines.
-                    if [ -f "$p1cwd/Session.vim" ] && grep -q '^badd ' "$p1cwd/Session.vim" 2>/dev/null; then
+                    #
+                    # And only if it is OURS: a Session.vim runs any command it
+                    # contains, so one that arrived with the project -- tracked
+                    # by git (a pull), or carrying macOS's download quarantine
+                    # flag -- gets `nvim .` instead. vim-obsession's own file is
+                    # written locally and never committed.
+                    sv="$p1cwd/Session.vim"
+                    if [ -f "$sv" ] && grep -q '^badd ' "$sv" 2>/dev/null \
+                       && ! git -C "$p1cwd" ls-files --error-unmatch Session.vim >/dev/null 2>&1 \
+                       && ! xattr -p com.apple.quarantine "$sv" >/dev/null 2>&1; then
                         typed="$p1cmd -S Session.vim"
                     else
                         typed="$p1cmd ."

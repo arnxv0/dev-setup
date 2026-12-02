@@ -30,7 +30,10 @@ KEEP_ALL_HOURS="${TMUX_SNAPSHOT_KEEP_ALL_HOURS:-24}"
 PROMPT_TERMINATOR="${TMUX_PROMPT_TERMINATOR:-% }"
 PENDING_MAX_LEN="${TMUX_PENDING_MAX_LEN:-500}"
 KEEP_DAYS="${TMUX_SNAPSHOT_KEEP_DAYS:-120}"
+# Snapshots hold every project path and Claude session id: yours only.
+umask 077
 mkdir -p "$(dirname "$OUT")" "$HISTDIR"
+chmod 700 "$(dirname "$OUT")" "$HISTDIR" 2>/dev/null
 
 # Honour TMUX_SOCKET so a snapshot can be taken against a throwaway server
 # (tmux -L <name>) for testing without touching the real one.
@@ -382,6 +385,7 @@ MERGE
 # ── history ──────────────────────────────────────────────────────────────────
 # Keep a dated copy so a folder's pane state can be rolled back weeks later.
 STAMP=$(date -u '+%Y%m%dT%H%M%SZ')
+chmod 600 "$OUT" 2>/dev/null    # an older run may have left it 644
 cp "$OUT" "$HISTDIR/snapshot-$STAMP.tsv" 2>/dev/null
 
 python3 - "$HISTDIR" "$KEEP_ALL_HOURS" "$KEEP_DAYS" <<'PRUNE' 2>/dev/null

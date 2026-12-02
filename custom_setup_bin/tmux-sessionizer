@@ -96,11 +96,62 @@ start_session() {
     hydrate "$name" "$dir"
 }
 
+# ── project hooks need your approval ─────────────────────────────────────────
+# A project's own .tmux-sessionizer is shell code. Running it just because a
+# folder contains one would let anything you clone or download run code the
+# moment you pick it here -- so, like `direnv allow`, it runs only once you
+# have approved that exact file, and a changed file needs approving again.
+# Approvals live outside every project: "<sha256>  <absolute path>" per line.
+TRUST_FILE="$HOME/.config/dev-setup/trusted-hooks"
+
+hook_hash() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1; }
+
+hook_trusted() {
+    local f="$1" h
+    h=$(hook_hash "$f") || return 1
+    [ -n "$h" ] && [ -f "$TRUST_FILE" ] && grep -qxF "$h  $f" "$TRUST_FILE"
+}
+
+trust_hook() {
+    local dir f h
+    dir=$(cd "$1" 2>/dev/null && pwd -P) || { echo "no such folder: $1" >&2; exit 1; }
+    f="$dir/.tmux-sessionizer"
+    [ -f "$f" ] || { echo "no .tmux-sessionizer in $dir" >&2; exit 1; }
+    echo "----- $f -----"; cat "$f"; echo "-----"
+    printf 'Run this every time you open %s? [y/N] ' "$dir"
+    read -r ans
+    case "$ans" in y|Y|yes) ;; *) echo "Not approved."; exit 1 ;; esac
+    h=$(hook_hash "$f")
+    mkdir -p "$(dirname "$TRUST_FILE")"
+    # drop any older approval of this path, then record the current file
+    { [ -f "$TRUST_FILE" ] && grep -vF "  $f" "$TRUST_FILE"; echo "$h  $f"; } > "$TRUST_FILE.tmp"
+    mv "$TRUST_FILE.tmp" "$TRUST_FILE"; chmod 600 "$TRUST_FILE"
+    echo "Approved. It runs next time you open this project."
+}
+
 hydrate() {
-    if [ -f $2/.tmux-sessionizer ]; then
-        tmux send-keys -t $1 "source $2/.tmux-sessionizer" c-M
-    elif [ -f $HOME/.tmux-sessionizer ]; then
-        tmux send-keys -t $1 "source $HOME/.tmux-sessionizer" c-M
+    # the real path, as --trust records it, so a symlinked route still matches
+    local hook="$(cd "$2" 2>/dev/null && pwd -P)/.tmux-sessionizer" run
+    if [ -f "$hook" ]; then
+        if hook_trusted "$hook"; then
+            # Source a private copy of what was approved, so the file cannot
+            # be swapped between the check and the shell reading it.
+            run=$(mktemp "${TMPDIR:-/tmp}/sessionizer-hook.XXXXXX")
+            cp "$hook" "$run"
+            if [ "$(hook_hash "$run")" = "$(hook_hash "$hook")" ] && hook_trusted "$hook"; then
+                tmux send-keys -t "$1" "source $(printf '%q' "$run"); rm -f $(printf '%q' "$run")" C-m
+            else
+                rm -f "$run"
+            fi
+        else
+            local msg="${hook/#$HOME/~} was NOT run: not approved, or changed since. Review it, then: tmux-sessionizer --trust ${2/#$HOME/~}"
+            # in the pane (seen after you quit nvim) and, once switched, in
+            # tmux's message line -- nvim covers the pane straight away
+            tmux send-keys -t "$1" "printf '%s\\n' $(printf '%q' "$msg")" C-m
+            HOOK_NOTE="$msg"
+        fi
+    elif [ -f "$HOME/.tmux-sessionizer" ]; then
+        tmux send-keys -t "$1" "source ~/.tmux-sessionizer" C-m
     fi
 
     # Always a FRESH editor here. hydrate() is the new-session path, so even if
@@ -116,6 +167,11 @@ hydrate() {
     # Focus back on the window where nvim was started (primary window)
     tmux select-window -t $1:1
 }
+
+if [[ "${1:-}" == --trust ]]; then
+    trust_hook "${2:-.}"
+    exit 0
+fi
 
 if [[ $# -eq 1 ]]; then
     selected=$1
@@ -202,3 +258,4 @@ if ! has_session "$selected_name"; then
 fi
 
 switch_to "$selected_name"
+[ -n "${HOOK_NOTE:-}" ] && tmux display-message -d 10000 "$HOOK_NOTE"

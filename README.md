@@ -67,6 +67,12 @@ Copilot stays installed but is off while LLM features are enabled
 (`:Copilot enable` for a session). `llm-history` views and deletes local
 Qwen Code / Ollama conversation data.
 
+Suggestions send the open file to the backend, so they are off in files that
+hold secrets: `.env*`, keys and certificates (`id_*`, `*.pem`, `*.key`),
+`secrets.*`, `*credentials*`, shell history, and anything under `~/.ssh`,
+`~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh` or
+`~/.config/dev-setup`.
+
 ## tmux session persistence
 
 Sessions, window layouts, working directories and — critically — which Claude
@@ -98,6 +104,18 @@ reconstruct, like a leftover `npm run dev`. Two mechanisms:
 - the exact prompt line is recorded per pane (`pending`), and re-typed verbatim
 - a Claude pane's session id is carried forward even while it sits idle, so the
   conversation stays findable (`carried-pane` in the snapshot)
+
+A project's own `.tmux-sessionizer` (shell code run when `prefix + f` opens
+it) runs only after you approve it, and again after any change to it, so a
+cloned or downloaded folder can't run code just by being picked. tmux shows a
+note when one is skipped:
+
+```bash
+tmux-sessionizer --trust ~/path/to/project   # shows the file, asks, remembers
+```
+
+Restores offer `nvim -S Session.vim` only for a session file written on this
+machine, never for one tracked by git or downloaded, since it can run commands.
 
 Live sessions are never clobbered — `tmux-restore` skips anything already
 running. Snapshots live in `~/.local/share/tmux-state/`, outside the repo,
@@ -183,6 +201,9 @@ lockfile. When those differ from the repo's (a machine set up before the
 lockfile was tracked, say), setup prints a `PINS` line with the command that
 adopts the repo's pins. Plugins that are off on a machine, such as minuet-ai
 without `--llm`, don't count as a difference.
+
+The tmux plugin manager and its plugins (resurrect, continuum) are pinned the
+same way, in `scripts/tmux-plugins.lock`; `./run.sh` checks those commits out.
 
 ## Language servers
 
