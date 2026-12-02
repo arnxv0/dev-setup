@@ -52,6 +52,24 @@ return {
     dependencies = { 'nvim-tree/nvim-web-devicons' },
     config = function()
       require('nvim-tree').setup { update_focused_file = { enable = true } }
+
+      -- `nvim .` gets the sidebar because nvim-tree takes over directory
+      -- buffers; `nvim -S Session.vim` opens no directory, so nothing did. Nor
+      -- can the session bring it back: the tree is a buftype=nofile plugin
+      -- buffer, which :mksession cannot recreate -- Session.vim records only
+      -- `$argadd NvimTree_1`, its name leaking into the arglist. So reopen it
+      -- after any session load, without stealing focus from the restored file.
+      -- (doautoall fires SessionLoadPost once per buffer; is_visible makes
+      -- every call after the first a no-op.)
+      vim.api.nvim_create_autocmd('SessionLoadPost', {
+        group = vim.api.nvim_create_augroup('devsetup-nvimtree-session', { clear = true }),
+        callback = function()
+          local api = require 'nvim-tree.api'
+          if not api.tree.is_visible() then
+            api.tree.toggle { focus = false }
+          end
+        end,
+      })
     end,
   },
 
